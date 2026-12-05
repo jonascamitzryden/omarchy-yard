@@ -482,10 +482,12 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    centerFigures: false
-    // md-land_plots, the Material glyph the bar's icon font already has.
-    text: "\u{F1AB3} " + root.barLabel
-    tooltipText: strings.t("bar.tooltip")
+    // md-land_plots. One private-use glyph, so WidgetButton paints an icon
+    // slot. A version in this string is ordinary text and the mark shrinks.
+    text: "\u{F1AB3}"
+    tooltipText: root.barLabel === "PHP"
+      ? strings.t("bar.tooltip")
+      : strings.t("bar.tooltipVersion").arg(root.barLabel)
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.RightButton) {
         root.refresh()

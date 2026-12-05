@@ -1,5 +1,6 @@
 {
   "bar.tooltip": "Yard. Applications, services, and runtimes.",
+  "bar.tooltipVersion": "Yard. PHP %1. Applications, services, and runtimes.",
   "nav.applications": "Applications",
   "nav.services": "Services",
   "nav.php": "PHP",

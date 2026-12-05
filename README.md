@@ -1,6 +1,6 @@
 # Yard
 
-Yard is an [Omarchy](https://omarchy.org) bar plugin for Laravel projects. It shows a land-plots glyph and the PHP version on the bar. Left-click opens Applications, Services, and PHP.
+Yard is an [Omarchy](https://omarchy.org) bar plugin for Laravel projects. The bar shows a land-plots icon. Hover it for the PHP version. Left-click opens Applications, Services, and PHP.
 
 Applications lists the Laravel apps directly inside `~/Projects` and `~/Work`. Favorites stay at the top. The inspector opens the project in the browser, Zed, a terminal, or the file manager. PHP and Node chips on that project write `mise.toml`, and for Node also `.nvmrc`. A new terminal in that folder picks the versions up.
 
@@ -21,11 +21,11 @@ omarchy bar put camitzryden.yard --section right
 
 Review the code before enabling it. A plugin runs inside the Omarchy shell.
 
-The current GitHub Release is **0.1.0 Alpha 4** (`v0.1.0-alpha.4`), a prerelease. Later pushes stay on alpha until the channel moves to beta, rc, then stable. See `AGENTS.md`.
+The current GitHub Release is **0.1.0 Alpha 5** (`v0.1.0-alpha.5`), a prerelease. Later pushes stay on alpha until the channel moves to beta, rc, then stable. See `AGENTS.md`.
 
 ## Use
 
-Left-click the PHP version on the bar.
+Left-click the Yard icon on the bar. The tooltip names the PHP version.
 
 On Applications, pick a project. Browser, Editor, Terminal, and Folder use that folder only. Favorite moves it to the top of the list. The PHP and Node chips isolate that project. All terminals, on the PHP page, is the version every other folder uses.
 
