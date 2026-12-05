@@ -17,6 +17,8 @@ omarchy bar put camitzryden.yard --section right
 
 Review the code before enabling it. A plugin runs inside the Omarchy shell.
 
+The current GitHub Release is **0.1.0 Alpha 1** (`v0.1.0-alpha.1`), a prerelease. Later pushes stay on alpha until the channel moves to beta, rc, then stable. See `AGENTS.md`.
+
 ## Use
 
 Left-click the PHP version on the bar. Choose a project, or All terminals. Then pick an installed version, or type one such as `8.4`, `22`, or `8.4.28` and choose Use. Show releases fetches the latest versions from the network once, when asked. Right-click the bar icon to read the local versions again.
