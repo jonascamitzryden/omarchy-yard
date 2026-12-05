@@ -20,6 +20,7 @@ Column {
   property bool showReleases: false
   property bool projectScope: false
   property bool pinned: false
+  property bool compact: false
 
   spacing: Style.space(6)
   width: parent.width
@@ -123,7 +124,7 @@ Column {
   }
 
   Row {
-    visible: root.host && root.host.miseReady
+    visible: root.host && root.host.miseReady && !root.compact
     width: parent.width
     spacing: Style.space(6)
 
@@ -146,7 +147,7 @@ Column {
   }
 
   Button {
-    visible: root.host && root.host.miseReady && !root.showReleases
+    visible: root.host && root.host.miseReady && !root.showReleases && !root.compact
     text: strings ? strings.t("card.releases") : ""
     bordered: true
     fontSize: Style.font.bodySmall
@@ -158,7 +159,7 @@ Column {
   }
 
   Flow {
-    visible: root.showReleases && root.releases.length > 0
+    visible: root.showReleases && root.releases.length > 0 && !root.compact
     width: parent.width
     spacing: Style.space(6)
 
@@ -176,14 +177,14 @@ Column {
   }
 
   PlainText {
-    visible: root.showReleases && root.releases.length === 0 && !(root.host && root.host.busy)
+    visible: root.showReleases && !root.compact && root.releases.length === 0 && !(root.host && root.host.busy)
     text: strings ? strings.t("card.noReleases") : ""
     color: Qt.darker(Commons.Color.popups.text, 1.35)
     font.pixelSize: Style.font.bodySmall
   }
 
   PlainText {
-    visible: root.toolId === "php"
+    visible: root.toolId === "php" && !root.compact
     width: parent.width
     text: strings ? strings.t("card.phpNote") : ""
     color: Qt.darker(Commons.Color.popups.text, 1.35)

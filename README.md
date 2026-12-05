@@ -1,12 +1,16 @@
 # Yard
 
-Yard is an [Omarchy](https://omarchy.org) bar plugin for the languages a Laravel app needs: PHP, Node.js, Go, and Rust. It shows the PHP version on the bar.
+Yard is an [Omarchy](https://omarchy.org) bar plugin for Laravel projects. It shows the PHP version on the bar. Left-click opens Applications, Services, and PHP.
 
-The project list is the Laravel apps directly inside `~/Projects` and `~/Work`. Choose one, then choose a version. That writes `mise.toml` in the project, and for Node also `.nvmrc`. Open a terminal in that folder and mise uses those versions there. Other folders keep the versions under All terminals.
+Applications lists the Laravel apps directly inside `~/Projects` and `~/Work`. Favorites stay at the top. The inspector opens the project in the browser, Zed, a terminal, or the file manager. PHP and Node chips on that project write `mise.toml`, and for Node also `.nvmrc`. A new terminal in that folder picks the versions up.
 
-All terminals writes the global pin in `~/.config/mise/config.toml`. Yard does not change Arch packages, and it does not set `PHP_INI_SCAN_DIR`.
+Browser runs `php artisan serve` on `127.0.0.1`, on a port from 8100 to 8199. The address stays on this machine.
 
-Yard does not serve `*.test` addresses, and it does not run nginx or dnsmasq.
+Services lists Mailpit, MySQL, MariaDB, PostgreSQL, MongoDB, Redis, Valkey, Meilisearch, Typesense, and Reverb. Mailpit can be started and stopped. The others show as not installed until that program is on the machine. Mailpit's detail includes the `MAIL_*` lines for a Laravel `.env`.
+
+PHP sets the version every terminal uses, or the version for the application you selected. It also shows the memory limit, upload size, and post size the `php` command is using.
+
+Sites open on `127.0.0.1`. Yard does not change DNS and does not install nginx.
 
 ## Install
 
@@ -17,11 +21,17 @@ omarchy bar put camitzryden.yard --section right
 
 Review the code before enabling it. A plugin runs inside the Omarchy shell.
 
-The current GitHub Release is **0.1.0 Alpha 1** (`v0.1.0-alpha.1`), a prerelease. Later pushes stay on alpha until the channel moves to beta, rc, then stable. See `AGENTS.md`.
+The current GitHub Release is **0.1.0 Alpha 2** (`v0.1.0-alpha.2`), a prerelease. Later pushes stay on alpha until the channel moves to beta, rc, then stable. See `AGENTS.md`.
 
 ## Use
 
-Left-click the PHP version on the bar. Choose a project, or All terminals. Then pick an installed version, or type one such as `8.4`, `22`, or `8.4.28` and choose Use. Show releases fetches the latest versions from the network once, when asked. Right-click the bar icon to read the local versions again.
+Left-click the PHP version on the bar.
+
+On Applications, pick a project. Browser, Editor, Terminal, and Folder use that folder only. Favorite moves it to the top of the list. The PHP and Node chips isolate that project. All terminals, on the PHP page, is the version every other folder uses.
+
+On Services, Mailpit's Stop and Start talk to your user service. Open shows its mailbox at `http://127.0.0.1:8025` while it is running.
+
+On PHP, pick an installed version or type one such as `8.4`, `22`, or `8.4.28` and choose Use. Show releases fetches the latest versions from the network once, when asked. Right-click the bar icon to read the local versions again.
 
 PHP installs can take several minutes. A project change is picked up by a new prompt in that project. An All terminals change is picked up by a new terminal anywhere.
 

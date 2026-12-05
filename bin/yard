@@ -27,6 +27,14 @@ label_ok() {
   [[ "$1" =~ ^[A-Za-z0-9.+#\ -]{1,32}$ ]]
 }
 
+path_ok() {
+  [[ "$1" =~ ^/[A-Za-z0-9._+/-]+$ && "$1" != *..* ]]
+}
+
+bin_name_ok() {
+  [[ "$1" =~ ^[a-z][a-z0-9-]{0,24}$ && "$1" != *..* && "$1" != *--* ]]
+}
+
 sanitize() {
   local text="$1"
   text=$(printf '%s' "$text" | tr -d '\000-\037<>&' | tr '\n' ' ' || true)
@@ -246,8 +254,19 @@ cmd_sites() {
   [[ $# -eq 0 ]] || die "sites takes no arguments"
   local root root_real dir name mise="" current_out line tool version pin from
   local php_wants="" nvmrc="" tools_json obj count=0
+  local state fav_name park_name serve_port favorite has_artisan fav_count=0
   local -a objects=()
+  local -A favs=()
   mise=$(mise_bin)
+  state=$(state_path || true)
+  if [[ -n "$state" && -f "$state/favorites" ]]; then
+    while IFS= read -r fav_name || [[ -n "$fav_name" ]]; do
+      name_ok "$fav_name" || continue
+      favs["$fav_name"]=1
+      fav_count=$((fav_count + 1))
+      (( fav_count >= 40 )) && break
+    done < <(head -n 40 "$state/favorites")
+  fi
   while IFS= read -r root; do
     [[ -n "$root" ]] || continue
     root_real=$(realpath -e "$root" 2>/dev/null || true)
@@ -303,8 +322,24 @@ cmd_sites() {
         tools_json=$(jq -cn --argjson tools "$tools_json" --arg id "$tool" --arg version "$version" --arg from "$from" \
           '$tools + [{id:$id, version:$version, from:$from}]')
       done < <(catalog_rows)
-      obj=$(jq -cn --arg name "$name" --arg phpWants "$php_wants" --arg nvmrc "$nvmrc" --argjson tools "$tools_json" \
-        '{name:$name, phpWants:$phpWants, nvmrc:$nvmrc, tools:$tools}')
+      park_name=$(basename "$root_real")
+      [[ "$park_name" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || park_name="park"
+      favorite=false
+      [[ -n "${favs[$name]+x}" ]] && favorite=true
+      has_artisan=false
+      [[ -f "$dir/artisan" ]] && has_artisan=true
+      serve_port=$(serving_port "$name")
+      [[ "$serve_port" =~ ^[0-9]+$ ]] || serve_port=0
+      obj=$(jq -cn \
+        --arg name "$name" \
+        --arg park "$park_name" \
+        --arg phpWants "$php_wants" \
+        --arg nvmrc "$nvmrc" \
+        --argjson tools "$tools_json" \
+        --argjson favorite "$([[ $favorite == true ]] && echo true || echo false)" \
+        --argjson hasArtisan "$([[ $has_artisan == true ]] && echo true || echo false)" \
+        --argjson port "$serve_port" \
+        '{name:$name, park:$park, phpWants:$phpWants, nvmrc:$nvmrc, tools:$tools, favorite:$favorite, hasArtisan:$hasArtisan, port:$port}')
       objects+=("$obj")
       count=$((count + 1))
     done < <(find "$root_real" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | sort)
@@ -391,6 +426,467 @@ cmd_releases() {
     '{ok:true, action:"releases", id:$id, versions:$versions}'
 }
 
+hook_bin() {
+  path_ok "$1" || return 1
+  [[ -f "$1" && -x "$1" ]] || return 1
+  printf '%s\n' "$1"
+}
+
+state_path() {
+  local dir
+  if [[ -n "${YARD_STATE:-}" ]]; then
+    path_ok "$YARD_STATE" || return 1
+    printf '%s\n' "$YARD_STATE"
+    return 0
+  fi
+  [[ -n "${HOME:-}" ]] || return 1
+  dir=${XDG_STATE_HOME:-$HOME/.local/state}/yard
+  path_ok "$dir" || return 1
+  printf '%s\n' "$dir"
+}
+
+ensure_state() {
+  local dir
+  dir=$(state_path) || return 1
+  mkdir -p "$dir" || return 1
+  printf '%s\n' "$dir"
+}
+
+port_for() {
+  local name="$1" sum=0 i c
+  name_ok "$name" || return 1
+  for ((i = 0; i < ${#name}; i++)); do
+    printf -v c '%d' "'${name:i:1}"
+    sum=$(( (sum * 33 + c) % 100 ))
+  done
+  printf '%s\n' $((8100 + sum))
+}
+
+proc_is_ours() {
+  local pid="$1" port="$2" cmd
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  [[ "$port" =~ ^[0-9]+$ ]] || return 1
+  [[ -r "/proc/$pid/cmdline" ]] || return 1
+  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+  [[ "$cmd" == *"artisan"* && "$cmd" == *"serve"* && "$cmd" == *"--port=${port}"* && "$cmd" == *"127.0.0.1"* ]]
+}
+
+serving_port() {
+  local name="$1" state pid port pidfile
+  port=$(port_for "$name" || true)
+  [[ "$port" =~ ^81[0-9][0-9]$ ]] || { printf '0\n'; return 0; }
+  state=$(state_path || true)
+  [[ -n "$state" ]] || { printf '0\n'; return 0; }
+  pidfile="$state/serve/$name.pid"
+  [[ -f "$pidfile" ]] || { printf '0\n'; return 0; }
+  IFS= read -r pid < "$pidfile" || true
+  pid=${pid//$'\r'/}
+  if proc_is_ours "$pid" "$port"; then
+    printf '%s\n' "$port"
+  else
+    printf '0\n'
+  fi
+}
+
+is_dry() {
+  [[ "${YARD_DRY:-}" == "1" ]]
+}
+
+dry_line() {
+  is_dry || return 1
+  path_ok "${YARD_FAKE_LOG:-}" || die "dry run needs a log"
+  printf '%s\n' "$1" >> "$YARD_FAKE_LOG"
+  return 0
+}
+
+opener_bin() {
+  if [[ -n "${YARD_OPENER:-}" ]]; then
+    hook_bin "$YARD_OPENER"
+    return
+  fi
+  [[ -x /usr/bin/xdg-open ]] || return 1
+  printf '%s\n' /usr/bin/xdg-open
+}
+
+editor_bin() {
+  if [[ -n "${YARD_EDITOR:-}" ]]; then
+    hook_bin "$YARD_EDITOR"
+    return
+  fi
+  if [[ -x /usr/bin/zeditor ]]; then
+    printf '%s\n' /usr/bin/zeditor
+    return
+  fi
+  [[ -x /usr/bin/omarchy-launch-editor ]] || return 1
+  printf '%s\n' /usr/bin/omarchy-launch-editor
+}
+
+terminal_bin() {
+  if [[ -n "${YARD_TERMINAL:-}" ]]; then
+    hook_bin "$YARD_TERMINAL"
+    return
+  fi
+  [[ -x /usr/bin/xdg-terminal-exec ]] || return 1
+  printf '%s\n' /usr/bin/xdg-terminal-exec
+}
+
+open_http() {
+  local url="$1" bin port
+  [[ "$url" =~ ^http://127\.0\.0\.1:[0-9]{4,5}$ ]] || die "invalid address"
+  port=${url##*:}
+  [[ "$port" -ge 1024 && "$port" -le 65535 ]] || die "invalid address"
+  bin=$(opener_bin || true)
+  [[ -n "$bin" ]] || die "could not open the browser"
+  if dry_line "open $bin $url"; then
+    return 0
+  fi
+  "$bin" "$url" >/dev/null 2>&1 || die "could not open the browser"
+}
+
+port_open() {
+  local port="$1"
+  [[ "$port" =~ ^[0-9]+$ ]] || return 1
+  timeout 0.2 bash -c 'echo >/dev/tcp/127.0.0.1/'"$port" >/dev/null 2>&1
+}
+
+wait_ready() {
+  local port="$1" pid="$2" log="$3" i err
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if port_open "$port"; then
+      return 0
+    fi
+    if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.2
+  done
+  err=$(tail -n 3 "$log" 2>/dev/null | tr '\n' ' ' || true)
+  err=$(sanitize "$err")
+  [[ -n "$err" ]] || err="the site did not start"
+  die "$err"
+}
+
+launch_serve() {
+  local name="$1" dir="$2" port="$3"
+  local state php_bin mise log pidfile pid root use_mise=false
+  name_ok "$name" || die "unknown project"
+  [[ -d "$dir" && -f "$dir/artisan" ]] || die "this project has no artisan file"
+  [[ "$port" =~ ^81[0-9][0-9]$ ]] || die "invalid address"
+  root=$(bin_root)
+  php_bin="$root/php"
+  [[ -x "$php_bin" ]] || die "php is not installed"
+  mise=$(mise_bin || true)
+  if [[ -n "$mise" && ( -f "$dir/mise.toml" || -f "$dir/.mise.toml" ) ]]; then
+    use_mise=true
+  fi
+  if [[ "$use_mise" == true ]]; then
+    if dry_line "serve $mise --cd $dir exec -- php artisan serve --host=127.0.0.1 --port=$port"; then
+      return 0
+    fi
+  elif dry_line "serve $php_bin $dir artisan serve --host=127.0.0.1 --port=$port"; then
+    return 0
+  fi
+  [[ -x /usr/bin/setsid ]] || die "could not start the site"
+  state=$(ensure_state) || die "could not store the site"
+  mkdir -p "$state/serve"
+  log="$state/serve/$name.log"
+  pidfile="$state/serve/$name.pid"
+  if [[ -f "$pidfile" ]]; then
+    IFS= read -r pid < "$pidfile" || true
+    pid=${pid//$'\r'/}
+    if proc_is_ours "$pid" "$port"; then
+      return 0
+    fi
+  fi
+  if port_open "$port"; then
+    die "that address is already in use"
+  fi
+  if [[ "$use_mise" == true ]]; then
+    setsid "$mise" --cd "$dir" exec -- php artisan serve --host=127.0.0.1 --port="$port" >"$log" 2>&1 </dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$pidfile"
+  else
+    (
+      cd "$dir"
+      setsid "$php_bin" artisan serve --host=127.0.0.1 --port="$port" >"$log" 2>&1 </dev/null &
+      printf '%s\n' "$!" > "$pidfile"
+    ) || die "the site did not start"
+    IFS= read -r pid < "$pidfile" || true
+  fi
+  [[ "$pid" =~ ^[0-9]+$ ]] || die "the site did not start"
+  wait_ready "$port" "$pid" "$log"
+}
+
+cmd_open() {
+  [[ $# -eq 2 ]] || die "usage: yard open <project> <browser|editor|terminal|folder>"
+  local name="$1" kind="$2" dir bin port
+  name_ok "$name" || die "unknown project"
+  dir=$(site_dir "$name" || true)
+  [[ -n "$dir" ]] || die "unknown project"
+  case "$kind" in
+    browser)
+      [[ -f "$dir/artisan" ]] || die "this project has no artisan file"
+      port=$(port_for "$name")
+      launch_serve "$name" "$dir" "$port"
+      open_http "http://127.0.0.1:$port"
+      jq -cn --arg site "$name" --argjson port "$port" \
+        '{ok:true, action:"open", site:$site, target:"browser", port:$port}'
+      ;;
+    editor)
+      bin=$(editor_bin || true)
+      [[ -n "$bin" ]] || die "no editor"
+      if ! dry_line "edit $bin $dir"; then
+        "$bin" "$dir" >/dev/null 2>&1 || die "could not open the editor"
+      fi
+      jq -cn --arg site "$name" '{ok:true, action:"open", site:$site, target:"editor", port:0}'
+      ;;
+    terminal)
+      bin=$(terminal_bin || true)
+      [[ -n "$bin" ]] || die "no terminal"
+      if ! dry_line "terminal $bin --dir=$dir"; then
+        "$bin" "--dir=$dir" >/dev/null 2>&1 || die "could not open the terminal"
+      fi
+      jq -cn --arg site "$name" '{ok:true, action:"open", site:$site, target:"terminal", port:0}'
+      ;;
+    folder)
+      bin=$(opener_bin || true)
+      [[ -n "$bin" ]] || die "could not open the folder"
+      if ! dry_line "folder $bin $dir"; then
+        "$bin" "$dir" >/dev/null 2>&1 || die "could not open the folder"
+      fi
+      jq -cn --arg site "$name" '{ok:true, action:"open", site:$site, target:"folder", port:0}'
+      ;;
+    *) die "unknown command" ;;
+  esac
+}
+
+cmd_star() {
+  [[ $# -eq 1 ]] || die "usage: yard star <project>"
+  local name="$1" state file line tmp now="false" had=false kept_count=0
+  local -a kept=()
+  name_ok "$name" || die "unknown project"
+  [[ -n "$(site_dir "$name" || true)" ]] || die "unknown project"
+  state=$(ensure_state) || die "could not store favorites"
+  file="$state/favorites"
+  if [[ -f "$file" ]] && grep -qxF -- "$name" "$file"; then
+    had=true
+  fi
+  if [[ -f "$file" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      name_ok "$line" || continue
+      [[ "$line" == "$name" ]] && continue
+      kept+=("$line")
+      kept_count=$((kept_count + 1))
+      (( kept_count >= 40 )) && break
+    done < "$file"
+  fi
+  if [[ "$had" == false ]]; then
+    kept+=("$name")
+    now=true
+  fi
+  tmp=$(mktemp "$state/favorites.XXXXXX")
+  if (( ${#kept[@]} )); then
+    printf '%s\n' "${kept[@]}" > "$tmp"
+  else
+    : > "$tmp"
+  fi
+  mv "$tmp" "$file"
+  jq -cn --arg site "$name" --argjson favorite "$([[ $now == true ]] && echo true || echo false)" \
+    '{ok:true, action:"star", site:$site, favorite:$favorite}'
+}
+
+ini_value_ok() {
+  [[ "$1" =~ ^(-1|[0-9]+[KMG]?)$ ]]
+}
+
+cmd_phpini() {
+  [[ $# -eq 0 ]] || die "phpini takes no arguments"
+  local root php out memory upload post ini
+  root=$(bin_root)
+  php="$root/php"
+  [[ -x "$php" ]] || die "php is not installed"
+  out=$("$php" -r 'echo ini_get("memory_limit"), "\n", ini_get("upload_max_filesize"), "\n", ini_get("post_max_size"), "\n", (php_ini_loaded_file() ?: ""), "\n";' 2>/dev/null || true)
+  memory=$(printf '%s\n' "$out" | sed -n '1p')
+  upload=$(printf '%s\n' "$out" | sed -n '2p')
+  post=$(printf '%s\n' "$out" | sed -n '3p')
+  ini=$(printf '%s\n' "$out" | sed -n '4p')
+  memory=${memory//$'\r'/}
+  upload=${upload//$'\r'/}
+  post=${post//$'\r'/}
+  ini=${ini//$'\r'/}
+  ini_value_ok "$memory" || memory=""
+  ini_value_ok "$upload" || upload=""
+  ini_value_ok "$post" || post=""
+  path_ok "$ini" || ini=""
+  jq -cn --arg memory "$memory" --arg upload "$upload" --arg post "$post" --arg ini "$ini" \
+    '{ok:true, memory:$memory, upload:$upload, post:$post, ini:$ini}'
+}
+
+config_home() {
+  local dir
+  if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+    path_ok "$XDG_CONFIG_HOME" || return 1
+    printf '%s\n' "$XDG_CONFIG_HOME"
+    return 0
+  fi
+  [[ -n "${HOME:-}" ]] || return 1
+  dir=$HOME/.config
+  path_ok "$dir" || return 1
+  printf '%s\n' "$dir"
+}
+
+mailpit_unit() {
+  local home
+  home=$(config_home || true)
+  [[ -n "$home" ]] || return 1
+  printf '%s\n' "$home/systemd/user/mailpit.service"
+}
+
+systemctl_bin() {
+  if [[ -n "${YARD_SYSTEMCTL:-}" ]]; then
+    hook_bin "$YARD_SYSTEMCTL"
+    return
+  fi
+  [[ -x /usr/bin/systemctl ]] || return 1
+  printf '%s\n' /usr/bin/systemctl
+}
+
+mailpit_bin() {
+  local root candidate
+  root=$(bin_root)
+  candidate="$root/mailpit"
+  if [[ -f "$candidate" && -x "$candidate" ]]; then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+  if [[ "$root" == "/usr/bin" && -n "${HOME:-}" ]]; then
+    candidate="$HOME/.local/libexec/mailpit"
+    if path_ok "$candidate" && [[ -f "$candidate" && -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+mailpit_version() {
+  local bin out version
+  bin=$(mailpit_bin || true)
+  [[ -n "$bin" ]] || return 0
+  out=$(timeout 3 "$bin" version 2>/dev/null || true)
+  version=$(printf '%s\n' "$out" | grep -Eo '[0-9]+\.[0-9]+(\.[0-9]+){0,2}' | head -n 1 || true)
+  version_ok "$version" || version=""
+  printf '%s' "$version"
+}
+
+mailpit_running() {
+  local bin out
+  bin=$(systemctl_bin || true)
+  [[ -n "$bin" ]] || return 1
+  out=$("$bin" --user is-active mailpit 2>/dev/null || true)
+  out=${out//$'\r'/}
+  out=${out%%$'\n'*}
+  [[ "$out" == "active" ]]
+}
+
+service_rows() {
+  printf '%s\n' \
+    'mailpit|mail|mailpit' \
+    'mysql|database|mysqld' \
+    'mariadb|database|mariadbd' \
+    'postgresql|database|postgres' \
+    'mongodb|database|mongod' \
+    'redis|cache|redis-server' \
+    'valkey|cache|valkey-server' \
+    'meilisearch|search|meilisearch' \
+    'typesense|search|typesense-server' \
+    'reverb|broadcast|reverb'
+}
+
+cmd_services() {
+  [[ $# -eq 0 ]] || die "services takes no arguments"
+  local row id group binary unit="" installed running controllable version port extra autostart obj
+  local -a objects=()
+  unit=$(mailpit_unit || true)
+  while IFS= read -r row; do
+    [[ -n "$row" ]] || continue
+    IFS='|' read -r id group binary <<<"$row"
+    token_ok "$id" || continue
+    [[ "$group" == "mail" || "$group" == "database" || "$group" == "cache" || "$group" == "search" || "$group" == "broadcast" ]] || continue
+    bin_name_ok "$binary" || continue
+    installed=false
+    running=false
+    controllable=false
+    version=""
+    port=0
+    extra=0
+    autostart=false
+    if [[ "$id" == "mailpit" ]]; then
+      if [[ -n "$unit" && -f "$unit" ]]; then
+        installed=true
+        controllable=true
+        if grep -qx 'WantedBy=default.target' "$unit"; then
+          autostart=true
+        fi
+      fi
+      if mailpit_bin >/dev/null; then
+        installed=true
+        version=$(mailpit_version || true)
+      fi
+      if [[ "$controllable" == true ]] && mailpit_running; then
+        running=true
+        port=8025
+        extra=1025
+      fi
+    elif [[ -x "$(bin_root)/$binary" ]]; then
+      installed=true
+    fi
+    obj=$(jq -cn \
+      --arg id "$id" \
+      --arg group "$group" \
+      --arg version "$version" \
+      --argjson installed "$([[ $installed == true ]] && echo true || echo false)" \
+      --argjson running "$([[ $running == true ]] && echo true || echo false)" \
+      --argjson controllable "$([[ $controllable == true ]] && echo true || echo false)" \
+      --argjson autostart "$([[ $autostart == true ]] && echo true || echo false)" \
+      --argjson port "$port" \
+      --argjson extraPort "$extra" \
+      '{id:$id, group:$group, version:$version, installed:$installed, running:$running, controllable:$controllable, autostart:$autostart, port:$port, extraPort:$extraPort}')
+    objects+=("$obj")
+  done < <(service_rows)
+
+  if (( ${#objects[@]} )); then
+    printf '%s\n' "${objects[@]}" | jq -sc '{ok:true, services:.}'
+  else
+    jq -cn '{ok:true, services:[]}'
+  fi
+}
+
+cmd_service() {
+  [[ $# -eq 2 ]] || die "usage: yard service <start|stop|open> <id>"
+  local action="$1" id="$2" unit bin running=false
+  [[ "$action" == "start" || "$action" == "stop" || "$action" == "open" ]] || die "unknown command"
+  [[ "$id" == "mailpit" ]] || die "that service is not installed"
+  unit=$(mailpit_unit || true)
+  [[ -n "$unit" && -f "$unit" ]] || die "that service is not installed"
+  if [[ "$action" == "open" ]]; then
+    mailpit_running || die "that service is not running"
+    open_http "http://127.0.0.1:8025"
+    jq -cn '{ok:true, action:"service", id:"mailpit", running:true}'
+    return
+  fi
+  bin=$(systemctl_bin || true)
+  [[ -n "$bin" ]] || die "systemctl is not available"
+  if ! dry_line "$bin --user $action mailpit"; then
+    run_mise "$bin" --user "$action" mailpit
+  fi
+  if [[ "$action" == "start" ]]; then
+    running=true
+  fi
+  jq -cn --argjson running "$([[ $running == true ]] && echo true || echo false)" \
+    '{ok:true, action:"service", id:"mailpit", running:$running}'
+}
+
 command_name=${1:-}
 [[ -n "$command_name" ]] || die "missing command"
 shift
@@ -402,5 +898,10 @@ case "$command_name" in
   use) cmd_use "$@" ;;
   unuse) cmd_unuse "$@" ;;
   releases) cmd_releases "$@" ;;
+  open) cmd_open "$@" ;;
+  star) cmd_star "$@" ;;
+  phpini) cmd_phpini "$@" ;;
+  services) cmd_services "$@" ;;
+  service) cmd_service "$@" ;;
   *) die "unknown command" ;;
 esac

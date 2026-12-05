@@ -24,6 +24,13 @@ BarWidget {
   property var languages: []
   property var sites: []
   property string selectedSite: ""
+  property bool scopeChosen: false
+  property string page: "apps"
+  property string selectedService: "mailpit"
+  property var services: []
+  property bool servicesReady: false
+  property var phpini: ({ memory: "", upload: "", post: "", ini: "" })
+  property bool phpReady: false
   property var releaseLists: ({})
   property string jobOut: ""
 
@@ -33,6 +40,9 @@ BarWidget {
   readonly property string busyLine: {
     if (!busy || busyName === "") return ""
     if (busyKind === "releases") return strings.t("card.fetching").arg(busyName)
+    if (busyKind === "open") return strings.t("card.opening").arg(busyName)
+    if (busyKind === "service") return strings.t("card.serviceBusy").arg(busyName)
+    if (busyKind === "star") return ""
     return strings.t("card.working").arg(busyName).arg(busyVersion)
   }
 
@@ -84,6 +94,13 @@ BarWidget {
     return tool
   }
 
+  function serviceName(id) {
+    var key = "svc.name." + id
+    var translated = strings.t(key)
+    if (translated && translated !== key) return translated
+    return id
+  }
+
   function refresh() {
     if (previewMode || statusProc.running) return
     statusProc.command = [yardProgram(), "status"]
@@ -94,6 +111,18 @@ BarWidget {
     if (previewMode || sitesProc.running) return
     sitesProc.command = [yardProgram(), "sites"]
     sitesProc.running = true
+  }
+
+  function refreshServices() {
+    if (previewMode || servicesProc.running) return
+    servicesProc.command = [yardProgram(), "services"]
+    servicesProc.running = true
+  }
+
+  function refreshPhp() {
+    if (previewMode || phpProc.running) return
+    phpProc.command = [yardProgram(), "phpini"]
+    phpProc.running = true
   }
 
   function applySites(raw) {
@@ -118,16 +147,104 @@ BarWidget {
           from: from === "project" || from === "global" || from === "system" ? from : "none"
         })
       }
+      var park = String(item.park || "")
+      if (!/^[A-Za-z0-9._-]{1,32}$/.test(park)) park = ""
+      var port = Number(item.port)
+      if (!(port >= 8100 && port <= 8199)) port = 0
       next.push({
         name: name,
+        park: park,
         phpWants: cleanConstraint(item.phpWants),
         nvmrc: cleanVersion(item.nvmrc),
-        tools: tools
+        tools: tools,
+        favorite: item.favorite === true,
+        hasArtisan: item.hasArtisan === true,
+        port: port
       })
       if (name === selectedSite) stillThere = true
     }
     sites = next
     if (!stillThere) selectedSite = ""
+    if (!scopeChosen && selectedSite === "" && next.length > 0) {
+      var pick = next[0].name
+      for (var k = 0; k < next.length; k++) {
+        if (next[k].favorite === true) {
+          pick = next[k].name
+          break
+        }
+      }
+      selectedSite = pick
+    }
+  }
+
+  function patchSite(name, fields) {
+    var next = []
+    for (var i = 0; i < sites.length; i++) {
+      if (sites[i].name !== name) {
+        next.push(sites[i])
+        continue
+      }
+      var copy = {
+        name: sites[i].name,
+        park: sites[i].park,
+        phpWants: sites[i].phpWants,
+        nvmrc: sites[i].nvmrc,
+        tools: sites[i].tools,
+        favorite: sites[i].favorite,
+        hasArtisan: sites[i].hasArtisan,
+        port: sites[i].port
+      }
+      if (fields.favorite === true || fields.favorite === false) copy.favorite = fields.favorite
+      if (fields.port >= 8100 && fields.port <= 8199) copy.port = fields.port
+      next.push(copy)
+    }
+    sites = next
+  }
+
+  function applyServices(raw) {
+    var data
+    try { data = JSON.parse(String(raw || "")) } catch (e) { return }
+    if (!data || data.ok !== true || !Array.isArray(data.services)) return
+    var groups = { mail: true, database: true, cache: true, search: true, broadcast: true }
+    var next = []
+    for (var i = 0; i < data.services.length && next.length < 16; i++) {
+      var item = data.services[i]
+      var id = cleanId(item && item.id)
+      if (id === "" || !groups[item.group]) continue
+      var port = Number(item.port)
+      var extra = Number(item.extraPort)
+      if (!(port >= 1 && port <= 65535) || item.running !== true) port = 0
+      if (!(extra >= 1 && extra <= 65535) || item.running !== true) extra = 0
+      next.push({
+        id: id,
+        group: item.group,
+        version: cleanVersion(item.version),
+        installed: item.installed === true,
+        running: item.running === true,
+        controllable: item.controllable === true,
+        autostart: item.autostart === true,
+        port: port,
+        extraPort: extra
+      })
+    }
+    services = next
+    servicesReady = true
+  }
+
+  function applyPhp(raw) {
+    var data
+    try { data = JSON.parse(String(raw || "")) } catch (e) { return }
+    if (!data || data.ok !== true) return
+    var memory = String(data.memory || "")
+    var upload = String(data.upload || "")
+    var post = String(data.post || "")
+    var ini = String(data.ini || "")
+    if (!/^(-1|[0-9]+[KMG]?)$/.test(memory)) memory = ""
+    if (!/^(-1|[0-9]+[KMG]?)$/.test(upload)) upload = ""
+    if (!/^(-1|[0-9]+[KMG]?)$/.test(post)) post = ""
+    if (!/^\/[A-Za-z0-9._+/-]+$/.test(ini) || ini.indexOf("..") >= 0) ini = ""
+    phpini = { memory: memory, upload: upload, post: post, ini: ini }
+    phpReady = true
   }
 
   function siteNamed(name) {
@@ -169,6 +286,43 @@ BarWidget {
     miseReady = data.mise === true
     statusReady = true
     if (!previewMode) barLabel = php !== "" ? php : "PHP"
+  }
+
+  function beginJob(kind, label) {
+    if (busy || previewMode) return false
+    var clean = plain(label)
+    if (clean === "") return false
+    busy = true
+    busyKind = kind
+    busyName = clean
+    busyVersion = ""
+    trouble = ""
+    notice = ""
+    jobOut = ""
+    return true
+  }
+
+  function startOpen(kind) {
+    var site = cleanName(selectedSite)
+    if (site === "" || (kind !== "browser" && kind !== "editor" && kind !== "terminal" && kind !== "folder")) return
+    if (!beginJob("open", site)) return
+    jobProc.command = [yardProgram(), "open", site, kind]
+    jobProc.running = true
+  }
+
+  function startStar() {
+    var site = cleanName(selectedSite)
+    if (site === "" || !beginJob("star", site)) return
+    jobProc.command = [yardProgram(), "star", site]
+    jobProc.running = true
+  }
+
+  function startService(action, id) {
+    var service = cleanId(id)
+    if (service === "" || (action !== "start" && action !== "stop" && action !== "open")) return
+    if (!beginJob("service", serviceName(service))) return
+    jobProc.command = [yardProgram(), "service", action, service]
+    jobProc.running = true
   }
 
   function begin(kind, tool, version) {
@@ -250,6 +404,34 @@ BarWidget {
       refreshSites()
       return
     }
+    if (data.action === "open") {
+      var opened = cleanName(data.site)
+      var target = data.target
+      var openedPort = Number(data.port)
+      if (target === "browser" && openedPort >= 8100 && openedPort <= 8199) {
+        patchSite(opened, { port: openedPort })
+        notice = strings.t("card.serving").arg(opened).arg(String(openedPort))
+      } else if (opened !== "" && (target === "editor" || target === "terminal" || target === "folder")) {
+        notice = strings.t("card.opened").arg(opened)
+      }
+      return
+    }
+    if (data.action === "star") {
+      var starred = cleanName(data.site)
+      patchSite(starred, { favorite: data.favorite === true })
+      notice = data.favorite === true
+        ? strings.t("card.starred").arg(starred)
+        : strings.t("card.unstarred").arg(starred)
+      return
+    }
+    if (data.action === "service") {
+      var serviceId = cleanId(data.id)
+      notice = data.running === true
+        ? strings.t("card.started").arg(serviceName(serviceId))
+        : strings.t("card.stopped").arg(serviceName(serviceId))
+      refreshServices()
+      return
+    }
     if (data.action === "system") notice = strings.t("card.usingSystem").arg(name)
     else if (data.version === "latest" || data.version === "lts") notice = strings.t("card.switchedLoose").arg(name)
     else notice = strings.t("card.switched").arg(name).arg(cleanVersion(data.version))
@@ -275,6 +457,22 @@ BarWidget {
   }
 
   Process {
+    id: servicesProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyServices(text)
+    }
+  }
+
+  Process {
+    id: phpProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyPhp(text)
+    }
+  }
+
+  Process {
     id: jobProc
     stdout: SplitParser { onRead: function(line) { root.jobOut += line } }
     onExited: root.finishJob(root.jobOut)
@@ -290,10 +488,18 @@ BarWidget {
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.RightButton) {
         root.refresh()
-        if (root.popupOpen) root.refreshSites()
+        if (root.popupOpen) {
+          root.refreshSites()
+          root.refreshServices()
+          root.refreshPhp()
+        }
       } else {
         root.popupOpen = !root.popupOpen
-        if (root.popupOpen) root.refreshSites()
+        if (root.popupOpen) {
+          root.refreshSites()
+          root.refreshServices()
+          root.refreshPhp()
+        }
       }
     }
   }
