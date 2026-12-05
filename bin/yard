@@ -898,7 +898,10 @@ cmd_window() {
     addr=$("$hypr" clients -j 2>/dev/null | jq -r 'first(.[] | select(.title == "Omarchy Yard") | .address) // empty' || true)
     if [[ "$addr" =~ ^0x[0-9a-fA-F]+$ ]]; then
       if ! dry_line "focus $addr"; then
-        "$hypr" dispatch focuswindow "address:$addr"
+        # Omarchy's dispatcher is Lua. A bare focuswindow address is parsed as code.
+        "$hypr" dispatch "hl.dsp.focus({ window = \"address:$addr\" })" >/dev/null 2>&1 \
+          || "$hypr" dispatch focuswindow "address:$addr" >/dev/null 2>&1 \
+          || true
       fi
       jq -cn '{ok:true, action:"window", focused:true}'
       return
