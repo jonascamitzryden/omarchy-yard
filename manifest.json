@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "camitzryden.yard",
+  "name": "Yard",
+  "version": "0.1.0",
+  "author": "camitzryden",
+  "description": "Switch and install PHP, Node.js, Go, and Rust for Laravel apps",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Yard",
+    "description": "PHP, Node.js, Go, and Rust versions",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

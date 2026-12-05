@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# Local runtime status and switching for the Yard plugin.
+# Add a language with one catalog line: mise-tool|Label|Role|system-binary
+# The id is the mise tool name. The system binary is looked up under /usr/bin
+# and is never taken from outside input.
+
+set -euo pipefail
+
+die() {
+  jq -cn --arg error "$1" '{ok:false, error:$error}'
+  exit 1
+}
+
+version_ok() {
+  [[ "$1" =~ ^(latest|lts|[0-9]+(\.[0-9]+){1,3})$ ]]
+}
+
+token_ok() {
+  [[ "$1" =~ ^[a-z][a-z0-9]{0,15}$ ]]
+}
+
+label_ok() {
+  [[ "$1" =~ ^[A-Za-z0-9.+#\ -]{1,32}$ ]]
+}
+
+sanitize() {
+  local text="$1"
+  text=$(printf '%s' "$text" | tr -d '\000-\037<>&' | tr '\n' ' ' || true)
+  printf '%.240s' "$text"
+}
+
+catalog_rows() {
+  printf '%s\n' \
+    'php|PHP|Laravel|php' \
+    'node|Node.js|Laravel frontend|node' \
+    'go|Go|Laravel for Go|go' \
+    'rust|Rust|Laravel for Rust|rustc'
+}
+
+known_tool() {
+  local want="$1" row id
+  while IFS= read -r row; do
+    id=${row%%|*}
+    [[ "$id" == "$want" ]] && return 0
+  done < <(catalog_rows)
+  return 1
+}
+
+mise_bin() {
+  if [[ -n "${YARD_MISE:-}" && ${YARD_MISE} =~ ^/[A-Za-z0-9._+/-]+$ && -x ${YARD_MISE} ]]; then
+    printf '%s\n' "$YARD_MISE"
+    return
+  fi
+  command -v mise 2>/dev/null || true
+}
+
+bin_root() {
+  if [[ -n "${YARD_BIN_ROOT:-}" && ${YARD_BIN_ROOT} =~ ^/[A-Za-z0-9._+/-]+$ && -d ${YARD_BIN_ROOT} ]]; then
+    printf '%s\n' "$YARD_BIN_ROOT"
+    return
+  fi
+  printf '%s\n' /usr/bin
+}
+
+pick_version() {
+  local out="$1"
+  out=${out//$'\r'/}
+  out=${out%%$'\n'*}
+  if [[ "$out" == go* ]]; then
+    out=${out#go}
+  fi
+  if [[ "$out" == rustc\ * ]]; then
+    out=${out#rustc }
+    out=${out%% *}
+  fi
+  if version_ok "$out"; then
+    printf '%s' "$out"
+  fi
+  return 0
+}
+
+system_version() {
+  local bin_name="$1" root bin out
+  token_ok "$bin_name" || return 0
+  root=$(bin_root)
+  bin="$root/$bin_name"
+  [[ -x "$bin" ]] || return 0
+  case "$bin_name" in
+    php) out=$("$bin" -r 'echo PHP_VERSION;' 2>/dev/null || true) ;;
+    node) out=$("$bin" -p 'process.versions.node' 2>/dev/null || true) ;;
+    go) out=$("$bin" env GOVERSION 2>/dev/null || true) ;;
+    rustc) out=$("$bin" --version 2>/dev/null || true) ;;
+    *) return 0 ;;
+  esac
+  pick_version "$out"
+}
+
+run_mise() {
+  local log status err
+  log=$(mktemp)
+  set +e
+  "$@" >"$log" 2>&1
+  status=$?
+  set -e
+  if (( status != 0 )); then
+    err=$(sanitize "$(tail -n 5 "$log" | tr '\n' ' ')")
+    rm -f "$log"
+    [[ -n "$err" ]] || err="mise failed"
+    die "$err"
+  fi
+  rm -f "$log"
+}
+
+cmd_status() {
+  [[ $# -eq 0 ]] || die "status takes no arguments"
+  local mise="" ls_json="{}" row id label role bin_name version
+  local active_mise="" system="" active="" source="" installed_json="" obj=""
+  local -a objects=() versions=()
+  mise=$(mise_bin)
+  if [[ -n "$mise" ]]; then
+    ls_json=$("$mise" ls --json 2>/dev/null || true)
+    jq -e 'type == "object"' >/dev/null 2>&1 <<<"$ls_json" || ls_json='{}'
+  fi
+
+  while IFS= read -r row; do
+    [[ -n "$row" ]] || continue
+    IFS='|' read -r id label role bin_name <<<"$row"
+    token_ok "$id" || continue
+    token_ok "$bin_name" || continue
+    label_ok "$label" || label="$id"
+    label_ok "$role" || role=""
+
+    active_mise=$(jq -r --arg tool "$id" '
+      .[$tool] // []
+      | map(select(.installed == true and .active == true))
+      | .[0].version // empty
+    ' <<<"$ls_json")
+    version_ok "$active_mise" || active_mise=""
+
+    versions=()
+    while IFS= read -r version; do
+      version_ok "$version" || continue
+      versions+=("$version")
+    done < <(jq -r --arg tool "$id" '
+      .[$tool] // [] | .[] | select(.installed == true) | .version // empty
+    ' <<<"$ls_json" | sort -Vu)
+
+    if (( ${#versions[@]} )); then
+      installed_json=$(printf '%s\n' "${versions[@]}" | jq -R . | jq -sc .)
+    else
+      installed_json='[]'
+    fi
+
+    system=$(system_version "$bin_name" || true)
+    if [[ -n "$active_mise" ]]; then
+      active=$active_mise
+      source=mise
+    elif [[ -n "$system" ]]; then
+      active=$system
+      source=system
+    else
+      active=""
+      source=none
+    fi
+
+    obj=$(jq -cn \
+      --arg id "$id" \
+      --arg label "$label" \
+      --arg role "$role" \
+      --arg active "$active" \
+      --arg source "$source" \
+      --arg system "$system" \
+      --argjson installed "$installed_json" \
+      '{id:$id, label:$label, role:$role, active:$active, source:$source, system:$system, installed:$installed}')
+    objects+=("$obj")
+  done < <(catalog_rows)
+
+  if (( ${#objects[@]} )); then
+    printf '%s\n' "${objects[@]}" | jq -sc --argjson mise "$([[ -n $mise ]] && echo true || echo false)" \
+      '{ok:true, mise:$mise, languages:.}'
+  else
+    jq -cn --argjson mise "$([[ -n $mise ]] && echo true || echo false)" \
+      '{ok:true, mise:$mise, languages:[]}'
+  fi
+}
+
+cmd_use() {
+  [[ $# -eq 2 ]] || die "usage: yard use <tool> <version>"
+  local tool="$1" version="$2" mise
+  known_tool "$tool" || die "unknown tool"
+  version_ok "$version" || die "invalid version"
+  mise=$(mise_bin)
+  [[ -n "$mise" ]] || die "mise is not installed"
+  run_mise "$mise" --yes --quiet use --global --pin "${tool}@${version}"
+  jq -cn --arg id "$tool" --arg version "$version" '{ok:true, action:"use", id:$id, version:$version}'
+}
+
+cmd_unuse() {
+  [[ $# -eq 1 ]] || die "usage: yard unuse <tool>"
+  local tool="$1" mise
+  known_tool "$tool" || die "unknown tool"
+  mise=$(mise_bin)
+  [[ -n "$mise" ]] || die "mise is not installed"
+  run_mise "$mise" --yes --quiet unuse --global --no-prune "$tool"
+  jq -cn --arg id "$tool" '{ok:true, action:"system", id:$id}'
+}
+
+cmd_releases() {
+  [[ $# -eq 1 ]] || die "usage: yard releases <tool>"
+  local tool="$1" mise log status versions_json=""
+  known_tool "$tool" || die "unknown tool"
+  mise=$(mise_bin)
+  [[ -n "$mise" ]] || die "mise is not installed"
+  log=$(mktemp)
+  set +e
+  timeout 25 "$mise" ls-remote "$tool" >"$log" 2>&1
+  status=$?
+  set -e
+  if (( status != 0 )); then
+    rm -f "$log"
+    die "could not load releases"
+  fi
+  versions_json=$(grep -E '^(latest|lts|[0-9]+(\.[0-9]+){1,3})$' "$log" | sort -V | tail -n 8 | tac | jq -R . | jq -sc . || true)
+  [[ -n "$versions_json" ]] || versions_json='[]'
+  rm -f "$log"
+  jq -cn --arg id "$tool" --argjson versions "$versions_json" \
+    '{ok:true, action:"releases", id:$id, versions:$versions}'
+}
+
+command_name=${1:-}
+[[ -n "$command_name" ]] || die "missing command"
+shift
+case "$command_name" in
+  status) cmd_status "$@" ;;
+  use) cmd_use "$@" ;;
+  unuse) cmd_unuse "$@" ;;
+  releases) cmd_releases "$@" ;;
+  *) die "unknown command" ;;
+esac
