@@ -22,6 +22,8 @@ BarWidget {
   property string notice: ""
   property string trouble: ""
   property var languages: []
+  property var sites: []
+  property string selectedSite: ""
   property var releaseLists: ({})
   property string jobOut: ""
 
@@ -44,7 +46,18 @@ BarWidget {
 
   function cleanVersion(value) {
     var text = String(value || "")
-    return /^(latest|lts|[0-9]+(\.[0-9]+){1,3})$/.test(text) ? text : ""
+    return /^(latest|lts|[0-9]+(\.[0-9]+){0,3})$/.test(text) ? text : ""
+  }
+
+  function cleanName(value) {
+    var text = String(value || "")
+    if (text.indexOf("..") >= 0) return ""
+    return /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(text) ? text : ""
+  }
+
+  function cleanConstraint(value) {
+    var text = String(value || "")
+    return /^[0-9.^| >=<~*xX-]{1,40}$/.test(text) ? text : ""
   }
 
   function cleanId(value) {
@@ -75,6 +88,53 @@ BarWidget {
     if (previewMode || statusProc.running) return
     statusProc.command = [yardProgram(), "status"]
     statusProc.running = true
+  }
+
+  function refreshSites() {
+    if (previewMode || sitesProc.running) return
+    sitesProc.command = [yardProgram(), "sites"]
+    sitesProc.running = true
+  }
+
+  function applySites(raw) {
+    var data
+    try { data = JSON.parse(String(raw || "")) } catch (e) { return }
+    if (!data || data.ok !== true || !Array.isArray(data.sites)) return
+    var next = []
+    var stillThere = selectedSite === ""
+    for (var i = 0; i < data.sites.length && next.length < 40; i++) {
+      var item = data.sites[i]
+      var name = cleanName(item && item.name)
+      if (name === "") continue
+      var tools = []
+      var list = item.tools || []
+      for (var j = 0; j < list.length && tools.length < 8; j++) {
+        var id = cleanId(list[j] && list[j].id)
+        if (id === "") continue
+        var from = list[j].from
+        tools.push({
+          id: id,
+          version: cleanVersion(list[j].version),
+          from: from === "project" || from === "global" || from === "system" ? from : "none"
+        })
+      }
+      next.push({
+        name: name,
+        phpWants: cleanConstraint(item.phpWants),
+        nvmrc: cleanVersion(item.nvmrc),
+        tools: tools
+      })
+      if (name === selectedSite) stillThere = true
+    }
+    sites = next
+    if (!stillThere) selectedSite = ""
+  }
+
+  function siteNamed(name) {
+    for (var i = 0; i < sites.length; i++) {
+      if (sites[i].name === name) return sites[i]
+    }
+    return null
   }
 
   function applyStatus(raw) {
@@ -127,14 +187,18 @@ BarWidget {
 
   function startUse(tool, version) {
     var clean = cleanVersion(version)
+    var site = cleanName(selectedSite)
     if (clean === "" || !begin("use", tool, clean)) return
-    jobProc.command = [yardProgram(), "use", cleanId(tool), clean]
+    if (site !== "") jobProc.command = [yardProgram(), "isolate", site, cleanId(tool), clean]
+    else jobProc.command = [yardProgram(), "use", cleanId(tool), clean]
     jobProc.running = true
   }
 
   function startSystem(tool) {
+    var site = cleanName(selectedSite)
     if (!begin("system", tool, "")) return
-    jobProc.command = [yardProgram(), "unuse", cleanId(tool)]
+    if (site !== "") jobProc.command = [yardProgram(), "unisolate", site, cleanId(tool)]
+    else jobProc.command = [yardProgram(), "unuse", cleanId(tool)]
     jobProc.running = true
   }
 
@@ -174,6 +238,18 @@ BarWidget {
       return
     }
     var name = languageName(id)
+    var site = cleanName(data.site)
+    if (data.action === "isolate") {
+      if (data.version === "latest" || data.version === "lts") notice = strings.t("card.isolatedLoose").arg(name).arg(site)
+      else notice = strings.t("card.isolated").arg(name).arg(site).arg(cleanVersion(data.version))
+      refreshSites()
+      return
+    }
+    if (data.action === "unisolate") {
+      notice = strings.t("card.unisolated").arg(name).arg(site)
+      refreshSites()
+      return
+    }
     if (data.action === "system") notice = strings.t("card.usingSystem").arg(name)
     else if (data.version === "latest" || data.version === "lts") notice = strings.t("card.switchedLoose").arg(name)
     else notice = strings.t("card.switched").arg(name).arg(cleanVersion(data.version))
@@ -191,6 +267,14 @@ BarWidget {
   }
 
   Process {
+    id: sitesProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applySites(text)
+    }
+  }
+
+  Process {
     id: jobProc
     stdout: SplitParser { onRead: function(line) { root.jobOut += line } }
     onExited: root.finishJob(root.jobOut)
@@ -204,8 +288,13 @@ BarWidget {
     text: "\u{F031F} " + root.barLabel
     tooltipText: strings.t("bar.tooltip")
     onPressed: function(mouseButton) {
-      if (mouseButton === Qt.RightButton) root.refresh()
-      else root.popupOpen = !root.popupOpen
+      if (mouseButton === Qt.RightButton) {
+        root.refresh()
+        if (root.popupOpen) root.refreshSites()
+      } else {
+        root.popupOpen = !root.popupOpen
+        if (root.popupOpen) root.refreshSites()
+      }
     }
   }
 

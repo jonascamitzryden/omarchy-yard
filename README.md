@@ -1,10 +1,12 @@
 # Yard
 
-Yard is an [Omarchy](https://omarchy.org) bar plugin for the languages a Laravel app needs: PHP, Node.js, Go, and Rust. It shows the PHP version on the bar. Click it to switch the version a new terminal will use, or to install one that is not on the machine yet.
+Yard is an [Omarchy](https://omarchy.org) bar plugin for the languages a Laravel app needs: PHP, Node.js, Go, and Rust. It shows the PHP version on the bar.
 
-It uses [mise](https://mise.jdx.dev), which Omarchy already ships. Switching writes the global pin in `~/.config/mise/config.toml`. It does not change Arch packages, and it does not set `PHP_INI_SCAN_DIR`.
+The project list is the Laravel apps directly inside `~/Projects` and `~/Work`. Choose one, then choose a version. That writes `mise.toml` in the project, and for Node also `.nvmrc`. Open a terminal in that folder and mise uses those versions there. Other folders keep the versions under All terminals.
 
-This is the toolchain half of a Laravel setup. It does not serve `*.test` sites, and it does not run nginx or dnsmasq.
+All terminals writes the global pin in `~/.config/mise/config.toml`. Yard does not change Arch packages, and it does not set `PHP_INI_SCAN_DIR`.
+
+Yard does not serve `*.test` addresses, and it does not run nginx or dnsmasq.
 
 ## Install
 
@@ -17,11 +19,11 @@ Review the code before enabling it. A plugin runs inside the Omarchy shell.
 
 ## Use
 
-Left-click the PHP version on the bar. Pick an installed version, or type one such as `8.4` or `8.4.28` and choose Use. Show releases fetches the latest versions from the network once, when asked. Right-click the bar icon to read the local versions again.
+Left-click the PHP version on the bar. Choose a project, or All terminals. Then pick an installed version, or type one such as `8.4`, `22`, or `8.4.28` and choose Use. Show releases fetches the latest versions from the network once, when asked. Right-click the bar icon to read the local versions again.
 
-PHP installs can take several minutes. Open a new terminal after a change.
+PHP installs can take several minutes. A project change is picked up by a new prompt in that project. An All terminals change is picked up by a new terminal anywhere.
 
-Choosing the system package removes that tool from mise's global config and keeps the installed copies.
+All terminals followed by the system package removes that tool from mise's global config and keeps the installed copies. On a project, All terminals removes only that project's pin.
 
 ## Add a language
 

@@ -18,6 +18,8 @@ Column {
   property var releases: []
   property bool showRule: false
   property bool showReleases: false
+  property bool projectScope: false
+  property bool pinned: false
 
   spacing: Style.space(6)
   width: parent.width
@@ -44,7 +46,7 @@ Column {
 
   function submitInstall() {
     if (!canSwitch) return
-    if (!/^(latest|lts|[0-9]+(\.[0-9]+){1,3})$/.test(versionField.text)) return
+    if (!/^(latest|lts|[0-9]+(\.[0-9]+){0,3})$/.test(versionField.text)) return
     host.startUse(toolId, versionField.text)
     versionField.text = ""
   }
@@ -80,7 +82,17 @@ Column {
     spacing: Style.space(6)
 
     Button {
-      visible: root.systemVersion !== ""
+      visible: root.projectScope
+      text: strings ? strings.t("card.sameAsGlobal") : ""
+      bordered: true
+      selected: !root.pinned
+      enabled: root.canSwitch && root.pinned
+      fontSize: Style.font.bodySmall
+      onClicked: root.host.startSystem(root.toolId)
+    }
+
+    Button {
+      visible: !root.projectScope && root.systemVersion !== ""
       text: strings ? strings.t("card.system").arg(root.systemVersion) : root.systemVersion
       bordered: true
       selected: root.source === "system"
@@ -120,7 +132,7 @@ Column {
       width: Math.max(Style.space(80), parent.width - installButton.implicitWidth - parent.spacing)
       enabled: root.canSwitch
       placeholderText: root.versionHint
-      validator: RegularExpressionValidator { regularExpression: /^(latest|lts|[0-9]+(\.[0-9]+){1,3})$/ }
+      validator: RegularExpressionValidator { regularExpression: /^(latest|lts|[0-9]+(\.[0-9]+){0,3})$/ }
       onAccepted: root.submitInstall()
     }
 

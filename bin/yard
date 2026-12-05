@@ -12,7 +12,11 @@ die() {
 }
 
 version_ok() {
-  [[ "$1" =~ ^(latest|lts|[0-9]+(\.[0-9]+){1,3})$ ]]
+  [[ "$1" =~ ^(latest|lts|[0-9]+(\.[0-9]+){0,3})$ ]]
+}
+
+name_ok() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$ && "$1" != *..* ]]
 }
 
 token_ok() {
@@ -184,6 +188,166 @@ cmd_status() {
   fi
 }
 
+park_roots() {
+  local home root
+  if [[ -n "${YARD_PARK_ROOT:-}" ]]; then
+    if [[ ${YARD_PARK_ROOT} =~ ^/[A-Za-z0-9._+/-]+$ && -d ${YARD_PARK_ROOT} ]]; then
+      printf '%s\n' "$YARD_PARK_ROOT"
+    fi
+    return 0
+  fi
+  home=${HOME:-}
+  [[ -n "$home" ]] || return 0
+  for root in "$home/Projects" "$home/Work"; do
+    [[ -d "$root" ]] || continue
+    printf '%s\n' "$root"
+  done
+}
+
+site_dir() {
+  local name="$1" root root_real dir real
+  name_ok "$name" || return 1
+  while IFS= read -r root; do
+    [[ -n "$root" && -d "$root" ]] || continue
+    root_real=$(realpath -e "$root" 2>/dev/null || true)
+    [[ -n "$root_real" ]] || continue
+    dir="$root_real/$name"
+    [[ -d "$dir" && ! -L "$dir" ]] || continue
+    [[ -f "$dir/artisan" || -f "$dir/composer.json" ]] || continue
+    real=$(realpath -e "$dir" 2>/dev/null || true)
+    [[ "$real" == "$root_real/$name" ]] || continue
+    printf '%s\n' "$real"
+    return 0
+  done < <(park_roots)
+  return 1
+}
+
+read_pin() {
+  local dir="$1" tool="$2" file line value
+  for file in "$dir/mise.toml" "$dir/.mise.toml"; do
+    [[ -f "$file" ]] || continue
+    line=$(grep -E "^[[:space:]]*${tool}[[:space:]]*=" "$file" | head -n 1 || true)
+    value=$(printf '%s\n' "$line" | sed -nE 's/.*"([A-Za-z0-9.]+)".*/\1/p')
+    [[ -n "$value" ]] || value=$(printf '%s\n' "$line" | sed -nE "s/.*'([A-Za-z0-9.]+)'.*/\1/p")
+    [[ -n "$value" ]] || value=$(printf '%s\n' "$line" | sed -nE 's/.*=[[:space:]]*([A-Za-z0-9.]+).*/\1/p')
+    if version_ok "$value"; then
+      printf '%s' "$value"
+      return 0
+    fi
+  done
+  return 1
+}
+
+constraint_ok() {
+  printf '%s' "$1" | grep -Eq '^[0-9.^| >=<~*xX-]{1,40}$'
+}
+
+cmd_sites() {
+  [[ $# -eq 0 ]] || die "sites takes no arguments"
+  local root root_real dir name mise="" current_out line tool version pin from
+  local php_wants="" nvmrc="" tools_json obj count=0
+  local -a objects=()
+  mise=$(mise_bin)
+  while IFS= read -r root; do
+    [[ -n "$root" ]] || continue
+    root_real=$(realpath -e "$root" 2>/dev/null || true)
+    [[ -n "$root_real" ]] || continue
+    while IFS= read -r dir; do
+      (( count >= 40 )) && break
+      name=$(basename "$dir")
+      name_ok "$name" || continue
+      [[ -f "$dir/artisan" || -f "$dir/composer.json" ]] || continue
+      php_wants=""
+      if [[ -f "$dir/composer.json" ]]; then
+        php_wants=$(jq -r '.require.php // empty' "$dir/composer.json" 2>/dev/null || true)
+        constraint_ok "$php_wants" || php_wants=""
+      fi
+      nvmrc=""
+      if [[ -f "$dir/.nvmrc" ]]; then
+        IFS= read -r nvmrc < "$dir/.nvmrc" || true
+        nvmrc=${nvmrc//$'\r'/}
+        version_ok "$nvmrc" || nvmrc=""
+      fi
+      current_out=""
+      if [[ -n "$mise" ]]; then
+        current_out=$("$mise" --cd "$dir" current 2>/dev/null || true)
+      fi
+      tools_json="[]"
+      while IFS='|' read -r tool _ _ _; do
+        pin=$(read_pin "$dir" "$tool" || true)
+        version=""
+        from="none"
+        if [[ -n "$pin" ]]; then
+          version=$pin
+          from="project"
+        else
+          version=$(printf '%s\n' "$current_out" | awk -v tool="$tool" '$1 == tool { print $2; exit }')
+          version_ok "$version" || version=""
+          if [[ -n "$version" ]]; then
+            from="global"
+          else
+            case "$tool" in
+              php) version=$(system_version php || true) ;;
+              node) version=$(system_version node || true) ;;
+              go) version=$(system_version go || true) ;;
+              rust) version=$(system_version rustc || true) ;;
+            esac
+            if [[ -n "$version" ]]; then
+              from="system"
+            else
+              version=""
+              from="none"
+            fi
+          fi
+        fi
+        tools_json=$(jq -cn --argjson tools "$tools_json" --arg id "$tool" --arg version "$version" --arg from "$from" \
+          '$tools + [{id:$id, version:$version, from:$from}]')
+      done < <(catalog_rows)
+      obj=$(jq -cn --arg name "$name" --arg phpWants "$php_wants" --arg nvmrc "$nvmrc" --argjson tools "$tools_json" \
+        '{name:$name, phpWants:$phpWants, nvmrc:$nvmrc, tools:$tools}')
+      objects+=("$obj")
+      count=$((count + 1))
+    done < <(find "$root_real" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | sort)
+  done < <(park_roots)
+
+  if (( ${#objects[@]} )); then
+    printf '%s\n' "${objects[@]}" | jq -sc '{ok:true, sites:.}'
+  else
+    jq -cn '{ok:true, sites:[]}'
+  fi
+}
+
+cmd_isolate() {
+  [[ $# -eq 3 ]] || die "usage: yard isolate <project> <tool> <version>"
+  local name="$1" tool="$2" version="$3" dir mise
+  name_ok "$name" || die "unknown project"
+  known_tool "$tool" || die "unknown tool"
+  version_ok "$version" || die "invalid version"
+  dir=$(site_dir "$name" || true)
+  [[ -n "$dir" ]] || die "unknown project"
+  mise=$(mise_bin)
+  [[ -n "$mise" ]] || die "mise is not installed"
+  run_mise "$mise" --cd "$dir" --yes --quiet use --path "$dir" --pin "${tool}@${version}"
+  if [[ "$tool" == "node" ]]; then
+    printf '%s\n' "$version" > "$dir/.nvmrc"
+  fi
+  jq -cn --arg id "$tool" --arg version "$version" --arg site "$name" \
+    '{ok:true, action:"isolate", id:$id, version:$version, site:$site}'
+}
+
+cmd_unisolate() {
+  [[ $# -eq 2 ]] || die "usage: yard unisolate <project> <tool>"
+  local name="$1" tool="$2" dir mise
+  name_ok "$name" || die "unknown project"
+  known_tool "$tool" || die "unknown tool"
+  dir=$(site_dir "$name" || true)
+  [[ -n "$dir" ]] || die "unknown project"
+  mise=$(mise_bin)
+  [[ -n "$mise" ]] || die "mise is not installed"
+  run_mise "$mise" --cd "$dir" --yes --quiet unuse --path "$dir" --no-prune "$tool"
+  jq -cn --arg id "$tool" --arg site "$name" '{ok:true, action:"unisolate", id:$id, site:$site}'
+}
+
 cmd_use() {
   [[ $# -eq 2 ]] || die "usage: yard use <tool> <version>"
   local tool="$1" version="$2" mise
@@ -232,6 +396,9 @@ command_name=${1:-}
 shift
 case "$command_name" in
   status) cmd_status "$@" ;;
+  sites) cmd_sites "$@" ;;
+  isolate) cmd_isolate "$@" ;;
+  unisolate) cmd_unisolate "$@" ;;
   use) cmd_use "$@" ;;
   unuse) cmd_unuse "$@" ;;
   releases) cmd_releases "$@" ;;

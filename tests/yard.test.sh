@@ -99,4 +99,55 @@ releases=$("$yard" releases php)
 [[ "$releases" != *"example.invalid"* ]]
 printf '%s' "$releases" | jq -e '.ok == true and .versions == ["8.5.13", "8.4.28"]' >/dev/null
 
+park="$work/park"
+mkdir -p "$park/demo" "$park/evil-target"
+printf '%s\n' '<?php' > "$park/demo/artisan"
+printf '%s\n' '{"require":{"php":"^8.4"}}' > "$park/demo/composer.json"
+printf '%s\n' 'php = "8.4.28"' > "$park/demo/mise.toml"
+printf '%s\n' '22' > "$park/demo/.nvmrc"
+printf '%s\n' '{"require":{"php":"<img src=\"https://example.invalid/tracker\">"}}' > "$park/evil-target/composer.json"
+ln -s "$park/evil-target" "$park/linked"
+mkdir -p "$park/bad name"
+
+: > "$YARD_FAKE_LOG"
+sites=$(YARD_PARK_ROOT="$park" "$yard" sites)
+[[ "$sites" != *"<"* ]]
+[[ "$sites" != *"example.invalid"* ]]
+printf '%s' "$sites" | jq -e '
+  .ok == true
+  and ([.sites[].name] | index("demo"))
+  and ([.sites[].name] | index("linked") | not)
+  and ([.sites[].name] | index("bad name") | not)
+  and (([.sites[] | select(.name == "demo")][0].phpWants) == "^8.4")
+  and (([.sites[] | select(.name == "demo")][0].nvmrc) == "22")
+  and (([.sites[] | select(.name == "demo")][0].tools[] | select(.id == "php") | .from) == "project")
+  and (([.sites[] | select(.name == "demo")][0].tools[] | select(.id == "php") | .version) == "8.4.28")
+' >/dev/null
+
+: > "$YARD_FAKE_LOG"
+set +e
+bad=$(YARD_PARK_ROOT="$park" "$yard" isolate '../demo' php 8.4.28)
+bad_status=$?
+set -e
+[[ $bad_status -ne 0 ]]
+[[ ! -s "$YARD_FAKE_LOG" ]]
+[[ "$bad" != *"<"* ]]
+
+demo=$(realpath "$park/demo")
+YARD_PARK_ROOT="$park" "$yard" isolate demo php 8.4.28 >/dev/null
+grep -F -- "--cd $demo" "$YARD_FAKE_LOG" >/dev/null
+grep -F -- "--path $demo" "$YARD_FAKE_LOG" >/dev/null
+grep -F -- "php@8.4.28" "$YARD_FAKE_LOG" >/dev/null
+grep -F -- "--global" "$YARD_FAKE_LOG" && exit 1
+
+: > "$YARD_FAKE_LOG"
+YARD_PARK_ROOT="$park" "$yard" isolate demo node 22 >/dev/null
+[[ "$(cat "$park/demo/.nvmrc")" == "22" ]]
+grep -F -- "node@22" "$YARD_FAKE_LOG" >/dev/null
+
+: > "$YARD_FAKE_LOG"
+YARD_PARK_ROOT="$park" "$yard" unisolate demo php >/dev/null
+grep -F -- "--no-prune php" "$YARD_FAKE_LOG" >/dev/null
+grep -F -- "--global" "$YARD_FAKE_LOG" && exit 1
+
 echo "yard tests passed"
