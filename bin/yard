@@ -869,13 +869,59 @@ plugin_root() {
   printf '%s\n' "$root"
 }
 
+hypr_bin() {
+  if [[ -n "${YARD_HYPRCTL:-}" ]]; then
+    hook_bin "$YARD_HYPRCTL"
+    return
+  fi
+  [[ -x /usr/bin/hyprctl ]] || return 1
+  printf '%s\n' /usr/bin/hyprctl
+}
+
+shell_bin() {
+  local bin
+  if [[ -n "${YARD_SHELL:-}" ]]; then
+    hook_bin "$YARD_SHELL"
+    return
+  fi
+  bin=$(command -v omarchy-shell 2>/dev/null || true)
+  path_ok "$bin" || return 1
+  [[ -x "$bin" ]] || return 1
+  printf '%s\n' "$bin"
+}
+
+cmd_window() {
+  [[ $# -eq 0 ]] || die "usage: yard window"
+  local hypr addr shell
+  hypr=$(hypr_bin || true)
+  if [[ -n "$hypr" ]]; then
+    addr=$("$hypr" clients -j 2>/dev/null | jq -r 'first(.[] | select(.title == "Omarchy Yard") | .address) // empty' || true)
+    if [[ "$addr" =~ ^0x[0-9a-fA-F]+$ ]]; then
+      if ! dry_line "focus $addr"; then
+        "$hypr" dispatch focuswindow "address:$addr"
+      fi
+      jq -cn '{ok:true, action:"window", focused:true}'
+      return
+    fi
+  fi
+  shell=$(shell_bin || true)
+  [[ -n "$shell" ]] || die "omarchy-shell is not available"
+  if ! dry_line "summon $shell"; then
+    "$shell" shell summon camitzryden.yard
+  fi
+  jq -cn '{ok:true, action:"window", focused:false}'
+}
+
 cmd_launcher() {
   [[ $# -eq 0 ]] || die "usage: yard launcher"
-  local root icon data dir dest tmp
+  local root icon program data dir dest tmp
   root=$(plugin_root)
   icon="$root/assets/yard.svg"
+  program="$root/bin/yard"
   [[ -f "$icon" ]] || die "launcher icon is missing"
   path_ok "$icon" || die "launcher icon is missing"
+  [[ -x "$program" ]] || die "launcher program is missing"
+  path_ok "$program" || die "launcher program is missing"
   data=${XDG_DATA_HOME:-$HOME/.local/share}
   path_ok "$data" || die "data home is not usable"
   dir="$data/applications"
@@ -894,8 +940,8 @@ cmd_launcher() {
       'Name=Omarchy Yard' \
       'GenericName=Laravel' \
       'Comment=Applications, services, and PHP' \
-      'Exec=omarchy-shell shell summon camitzryden.yard' \
-      'TryExec=omarchy-shell' \
+      "Exec=$program window" \
+      "TryExec=$program" \
       "Icon=$icon" \
       'Terminal=false' \
       'Categories=Development;' \
@@ -953,5 +999,6 @@ case "$command_name" in
   services) cmd_services "$@" ;;
   service) cmd_service "$@" ;;
   launcher) cmd_launcher "$@" ;;
+  window) cmd_window "$@" ;;
   *) die "unknown command" ;;
 esac

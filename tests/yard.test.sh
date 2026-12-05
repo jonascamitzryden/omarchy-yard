@@ -325,7 +325,7 @@ launcher=$(XDG_DATA_HOME="$desktop_home" "$yard" launcher)
 printf '%s' "$launcher" | jq -e '.ok == true and .action == "launcher" and .written == true' >/dev/null
 desktop="$desktop_home/applications/camitzryden.yard.desktop"
 grep -qx 'Name=Omarchy Yard' "$desktop"
-grep -qx 'Exec=omarchy-shell shell summon camitzryden.yard' "$desktop"
+grep -qx "Exec=$root/bin/yard window" "$desktop"
 grep -qx "Icon=$root/assets/yard.svg" "$desktop"
 [[ "$desktop" != *"<"* ]]
 again=$(XDG_DATA_HOME="$desktop_home" "$yard" launcher)
@@ -343,5 +343,37 @@ bad_home_status=$?
 set -e
 [[ $bad_home_status -ne 0 ]]
 [[ "$bad_home" != *"<"* ]]
+
+cat > "$work/hyprctl" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == "clients" ]]; then
+  printf '%s\n' '[{"title":"Omarchy Yard","address":"0xabc"},{"title":"Other","address":"0x1;rm -rf /"}]'
+  exit 0
+fi
+printf '%s\n' "dispatch $*" >> "${YARD_FAKE_LOG:?}"
+EOF
+chmod +x "$work/hyprctl"
+: > "$YARD_FAKE_LOG"
+focused=$(YARD_DRY=1 YARD_HYPRCTL="$work/hyprctl" "$yard" window)
+printf '%s' "$focused" | jq -e '.ok == true and .focused == true' >/dev/null
+grep -qx 'focus 0xabc' "$YARD_FAKE_LOG"
+[[ "$(cat "$YARD_FAKE_LOG")" != *";"* ]]
+[[ "$(grep -c dispatch "$YARD_FAKE_LOG" || true)" -eq 0 ]]
+
+cat > "$work/hyprctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' '[{"title":"Omarchy Yard","address":"0x1;rm"}]'
+EOF
+chmod +x "$work/hyprctl"
+cat > "$work/shell" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${YARD_FAKE_LOG:?}"
+EOF
+chmod +x "$work/shell"
+: > "$YARD_FAKE_LOG"
+opened=$(YARD_DRY=1 YARD_HYPRCTL="$work/hyprctl" YARD_SHELL="$work/shell" "$yard" window)
+printf '%s' "$opened" | jq -e '.ok == true and .focused == false' >/dev/null
+grep -qx "summon $work/shell" "$YARD_FAKE_LOG"
+[[ "$(cat "$YARD_FAKE_LOG")" != *"0x1"* ]]
 
 echo "yard tests passed"
