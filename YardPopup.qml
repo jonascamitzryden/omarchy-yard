@@ -46,18 +46,6 @@ PopupCard {
         width: parent.width
         spacing: Style.space(6)
 
-        Item {
-          width: Style.space(22)
-          height: Style.space(28)
-
-          SizedImage {
-            anchors.centerIn: parent
-            width: Style.space(20)
-            height: Style.space(20)
-            url: Qt.resolvedUrl("assets/yard.svg")
-          }
-        }
-
         Button {
           text: popup.phrases ? popup.phrases.t("nav.applications") : ""
           bordered: true

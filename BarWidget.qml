@@ -7,8 +7,8 @@ import qs.Ui
 BarWidget {
   id: root
   moduleName: "camitzryden.yard"
-  implicitWidth: cluster.implicitWidth
-  implicitHeight: cluster.implicitHeight
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
 
   readonly property bool previewMode: moduleName === "preview"
   property string barLabel: "PHP"
@@ -478,64 +478,30 @@ BarWidget {
     onExited: root.finishJob(root.jobOut)
   }
 
-  Item {
-    id: cluster
-    anchors.verticalCenter: parent.verticalCenter
-    implicitWidth: mark.width + Style.space(4) + button.implicitWidth
-    implicitHeight: button.implicitHeight
-
-    Image {
-      id: mark
-      anchors.verticalCenter: parent.verticalCenter
-      width: Style.bar.iconCanvas
-      height: Style.bar.iconCanvas
-      source: Qt.resolvedUrl("assets/yard.svg")
-      fillMode: Image.PreserveAspectFit
-      sourceSize.width: 64
-      sourceSize.height: 64
-      asynchronous: false
-      mipmap: true
-    }
-
-    WidgetButton {
-      id: button
-      anchors.left: mark.right
-      anchors.leftMargin: Style.space(4)
-      anchors.verticalCenter: parent.verticalCenter
-      bar: root.bar
-      centerFigures: false
-      text: root.barLabel
-      tooltipText: strings.t("bar.tooltip")
-      onPressed: function(mouseButton) {
-        if (mouseButton === Qt.RightButton) {
-          root.refresh()
-          if (root.popupOpen) {
-            root.refreshSites()
-            root.refreshServices()
-            root.refreshPhp()
-          }
-        } else {
-          root.popupOpen = !root.popupOpen
-          if (root.popupOpen) {
-            root.refreshSites()
-            root.refreshServices()
-            root.refreshPhp()
-          }
+  WidgetButton {
+    id: button
+    anchors.fill: parent
+    bar: root.bar
+    centerFigures: false
+    // md-land_plots, the Material glyph the bar's icon font already has.
+    text: "\u{F1AB3} " + root.barLabel
+    tooltipText: strings.t("bar.tooltip")
+    onPressed: function(mouseButton) {
+      if (mouseButton === Qt.RightButton) {
+        root.refresh()
+        if (root.popupOpen) {
+          root.refreshSites()
+          root.refreshServices()
+          root.refreshPhp()
+        }
+      } else {
+        root.popupOpen = !root.popupOpen
+        if (root.popupOpen) {
+          root.refreshSites()
+          root.refreshServices()
+          root.refreshPhp()
         }
       }
-    }
-
-    MouseArea {
-      anchors.left: parent.left
-      anchors.right: button.left
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onEntered: if (root.bar) root.bar.showTooltip(button, strings.t("bar.tooltip"))
-      onExited: if (root.bar) root.bar.hideTooltip(button)
-      onClicked: function(mouse) { button.triggerPress(mouse.button) }
     }
   }
 
