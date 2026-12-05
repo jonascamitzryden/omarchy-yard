@@ -21,11 +21,11 @@ omarchy bar put camitzryden.yard --section right
 
 Review the code before enabling it. A plugin runs inside the Omarchy shell.
 
-The current GitHub Release is **0.1.0 Alpha 5** (`v0.1.0-alpha.5`), a prerelease. Later pushes stay on alpha until the channel moves to beta, rc, then stable. See `AGENTS.md`.
+The current GitHub Release is **0.1.0 Alpha 6** (`v0.1.0-alpha.6`), a prerelease. Later pushes stay on alpha until the channel moves to beta, rc, then stable. See `AGENTS.md`.
 
 ## Use
 
-Left-click the Yard icon on the bar. The tooltip names the PHP version.
+Left-click the Yard icon on the bar, or search for Omarchy Yard in the app launcher and press Enter. The tooltip names the PHP version. Quit closes the card. The bar icon stays.
 
 On Applications, pick a project. Browser, Editor, Terminal, and Folder use that folder only. Favorite moves it to the top of the list. The PHP and Node chips isolate that project. All terminals, on the PHP page, is the version every other folder uses.
 

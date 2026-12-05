@@ -320,4 +320,28 @@ ini=$("$yard" phpini)
 [[ "$ini" != *"example.invalid"* ]]
 printf '%s' "$ini" | jq -e '.memory == "" and .upload == "2M" and .post == "8M" and .ini == ""' >/dev/null
 
+desktop_home="$work/share"
+launcher=$(XDG_DATA_HOME="$desktop_home" "$yard" launcher)
+printf '%s' "$launcher" | jq -e '.ok == true and .action == "launcher" and .written == true' >/dev/null
+desktop="$desktop_home/applications/camitzryden.yard.desktop"
+grep -qx 'Name=Omarchy Yard' "$desktop"
+grep -qx 'Exec=omarchy-shell shell summon camitzryden.yard' "$desktop"
+grep -qx "Icon=$root/assets/yard.svg" "$desktop"
+[[ "$desktop" != *"<"* ]]
+again=$(XDG_DATA_HOME="$desktop_home" "$yard" launcher)
+printf '%s' "$again" | jq -e '.written == false' >/dev/null
+
+: > "$YARD_FAKE_LOG"
+dry_launcher=$(YARD_DRY=1 XDG_DATA_HOME="$work/dry-share" "$yard" launcher)
+printf '%s' "$dry_launcher" | jq -e '.written == false' >/dev/null
+[[ ! -e "$work/dry-share/applications/camitzryden.yard.desktop" ]]
+grep -qx "launcher $work/dry-share/applications/camitzryden.yard.desktop" "$YARD_FAKE_LOG"
+
+set +e
+bad_home=$(XDG_DATA_HOME='/tmp/<img>' "$yard" launcher)
+bad_home_status=$?
+set -e
+[[ $bad_home_status -ne 0 ]]
+[[ "$bad_home" != *"<"* ]]
+
 echo "yard tests passed"

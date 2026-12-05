@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "camitzryden.yard",
   "name": "Yard",
-  "version": "0.1.0-alpha.5",
+  "version": "0.1.0-alpha.6",
   "author": "camitzryden",
   "description": "Applications, services, and PHP, Node.js, Go, and Rust for Laravel",
   "kinds": ["bar-widget"],

@@ -862,6 +862,55 @@ cmd_services() {
   fi
 }
 
+plugin_root() {
+  local root
+  root=$(cd "$(dirname "$0")/.." && pwd)
+  path_ok "$root" || die "plugin path is not usable"
+  printf '%s\n' "$root"
+}
+
+cmd_launcher() {
+  [[ $# -eq 0 ]] || die "usage: yard launcher"
+  local root icon data dir dest tmp
+  root=$(plugin_root)
+  icon="$root/assets/yard.svg"
+  [[ -f "$icon" ]] || die "launcher icon is missing"
+  path_ok "$icon" || die "launcher icon is missing"
+  data=${XDG_DATA_HOME:-$HOME/.local/share}
+  path_ok "$data" || die "data home is not usable"
+  dir="$data/applications"
+  dest="$dir/camitzryden.yard.desktop"
+  if dry_line "launcher $dest"; then
+    jq -cn '{ok:true, action:"launcher", written:false}'
+    return
+  fi
+  mkdir -p "$dir"
+  tmp=$(mktemp "$dir/.camitzryden.yard.XXXXXX")
+  {
+    printf '%s\n' \
+      '[Desktop Entry]' \
+      'Type=Application' \
+      'Version=1.0' \
+      'Name=Omarchy Yard' \
+      'GenericName=Laravel' \
+      'Comment=Applications, services, and PHP' \
+      'Exec=omarchy-shell shell summon camitzryden.yard' \
+      'TryExec=omarchy-shell' \
+      "Icon=$icon" \
+      'Terminal=false' \
+      'Categories=Development;' \
+      'Keywords=Yard;Laravel;PHP;Node;Herd;' \
+      'StartupNotify=false'
+  } > "$tmp"
+  if [[ -f "$dest" ]] && cmp -s "$tmp" "$dest"; then
+    rm -f "$tmp"
+    jq -cn '{ok:true, action:"launcher", written:false}'
+    return
+  fi
+  mv "$tmp" "$dest"
+  jq -cn '{ok:true, action:"launcher", written:true}'
+}
+
 cmd_service() {
   [[ $# -eq 2 ]] || die "usage: yard service <start|stop|open> <id>"
   local action="$1" id="$2" unit bin running=false
@@ -903,5 +952,6 @@ case "$command_name" in
   phpini) cmd_phpini "$@" ;;
   services) cmd_services "$@" ;;
   service) cmd_service "$@" ;;
+  launcher) cmd_launcher "$@" ;;
   *) die "unknown command" ;;
 esac

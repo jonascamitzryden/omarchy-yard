@@ -42,41 +42,57 @@ PopupCard {
       height: implicitHeight
       spacing: Style.space(8)
 
-      Row {
+      Item {
         width: parent.width
-        spacing: Style.space(6)
+        height: pagesNav.implicitHeight
+
+        Row {
+          id: pagesNav
+          spacing: Style.space(6)
+
+          Button {
+            text: popup.phrases ? popup.phrases.t("nav.applications") : ""
+            bordered: true
+            selected: popup.owner && popup.owner.page === "apps"
+            fontSize: Style.font.bodySmall
+            onClicked: {
+              if (!popup.owner) return
+              popup.owner.page = "apps"
+              popup.showPage()
+            }
+          }
+          Button {
+            text: popup.phrases ? popup.phrases.t("nav.services") : ""
+            bordered: true
+            selected: popup.owner && popup.owner.page === "services"
+            fontSize: Style.font.bodySmall
+            onClicked: {
+              if (!popup.owner) return
+              popup.owner.page = "services"
+              popup.showPage()
+            }
+          }
+          Button {
+            text: popup.phrases ? popup.phrases.t("nav.php") : ""
+            bordered: true
+            selected: popup.owner && popup.owner.page === "php"
+            fontSize: Style.font.bodySmall
+            onClicked: {
+              if (!popup.owner) return
+              popup.owner.page = "php"
+              popup.showPage()
+            }
+          }
+        }
 
         Button {
-          text: popup.phrases ? popup.phrases.t("nav.applications") : ""
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: popup.phrases ? popup.phrases.t("nav.quit") : ""
           bordered: true
-          selected: popup.owner && popup.owner.page === "apps"
           fontSize: Style.font.bodySmall
           onClicked: {
-            if (!popup.owner) return
-            popup.owner.page = "apps"
-            popup.showPage()
-          }
-        }
-        Button {
-          text: popup.phrases ? popup.phrases.t("nav.services") : ""
-          bordered: true
-          selected: popup.owner && popup.owner.page === "services"
-          fontSize: Style.font.bodySmall
-          onClicked: {
-            if (!popup.owner) return
-            popup.owner.page = "services"
-            popup.showPage()
-          }
-        }
-        Button {
-          text: popup.phrases ? popup.phrases.t("nav.php") : ""
-          bordered: true
-          selected: popup.owner && popup.owner.page === "php"
-          fontSize: Style.font.bodySmall
-          onClicked: {
-            if (!popup.owner) return
-            popup.owner.page = "php"
-            popup.showPage()
+            if (popup.owner) popup.owner.close()
           }
         }
       }

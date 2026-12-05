@@ -46,6 +46,20 @@ BarWidget {
     return strings.t("card.working").arg(busyName).arg(busyVersion)
   }
 
+  // shell.summon routes here. Bar.findPanelWidget requires open, close, and opened.
+  readonly property bool opened: popupOpen
+
+  function open() {
+    if (previewMode) return
+    var wasOpen = popupOpen
+    popupOpen = true
+    if (!wasOpen) {
+      refreshSites()
+      refreshServices()
+      refreshPhp()
+    }
+  }
+
   function close() { popupOpen = false }
 
   function yardProgram() {
@@ -438,7 +452,11 @@ BarWidget {
     refresh()
   }
 
-  Component.onCompleted: if (!previewMode) refresh()
+  Component.onCompleted: {
+    if (previewMode) return
+    refresh()
+    launcherProc.running = true
+  }
 
   Process {
     id: statusProc
@@ -478,6 +496,24 @@ BarWidget {
     onExited: root.finishJob(root.jobOut)
   }
 
+  ShellIpc {
+    target: "camitzryden.yard"
+
+    function open(): void { root.open() }
+    function close(): void { root.close() }
+    function show(): void { root.open() }
+    function hide(): void { root.close() }
+    function toggle(): void {
+      if (root.popupOpen) root.close()
+      else root.open()
+    }
+  }
+
+  Process {
+    id: launcherProc
+    command: [root.yardProgram(), "launcher"]
+  }
+
   WidgetButton {
     id: button
     anchors.fill: parent
@@ -496,13 +532,10 @@ BarWidget {
           root.refreshServices()
           root.refreshPhp()
         }
+      } else if (root.popupOpen) {
+        root.close()
       } else {
-        root.popupOpen = !root.popupOpen
-        if (root.popupOpen) {
-          root.refreshSites()
-          root.refreshServices()
-          root.refreshPhp()
-        }
+        root.open()
       }
     }
   }
