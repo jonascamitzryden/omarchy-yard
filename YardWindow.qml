@@ -40,8 +40,8 @@ Item {
     visible: false
     title: "Omarchy Yard"
     color: Commons.Color.popups.background
-    implicitWidth: 760
-    implicitHeight: 520
+    implicitWidth: 900
+    implicitHeight: 680
     minimumSize: Qt.size(640, 420)
 
     onVisibleChanged: {
@@ -51,7 +51,7 @@ Item {
 
     YardCard {
       anchors.fill: parent
-      anchors.margins: Style.space(16)
+      anchors.margins: Style.space(20)
       owner: host
     }
   }

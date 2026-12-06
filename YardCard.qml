@@ -40,15 +40,28 @@ Item {
 
     Item {
       width: parent.width
-      height: pagesNav.implicitHeight
+      height: Math.max(yardTitle.implicitHeight, pagesNav.implicitHeight, quitButton.implicitHeight)
+
+      PlainText {
+        id: yardTitle
+        anchors.verticalCenter: parent.verticalCenter
+        text: card.phrases ? card.phrases.t("nav.yard") : ""
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
 
       Row {
         id: pagesNav
-        spacing: Style.space(6)
+        anchors.left: yardTitle.right
+        anchors.leftMargin: Style.space(12)
+        anchors.right: quitButton.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(2)
 
         Button {
           text: card.phrases ? card.phrases.t("nav.applications") : ""
-          bordered: true
+          bordered: false
           selected: card.owner && card.owner.page === "apps"
           fontSize: Style.font.bodySmall
           onClicked: {
@@ -59,7 +72,7 @@ Item {
         }
         Button {
           text: card.phrases ? card.phrases.t("nav.services") : ""
-          bordered: true
+          bordered: false
           selected: card.owner && card.owner.page === "services"
           fontSize: Style.font.bodySmall
           onClicked: {
@@ -70,7 +83,7 @@ Item {
         }
         Button {
           text: card.phrases ? card.phrases.t("nav.php") : ""
-          bordered: true
+          bordered: false
           selected: card.owner && card.owner.page === "php"
           fontSize: Style.font.bodySmall
           onClicked: {
@@ -82,10 +95,11 @@ Item {
       }
 
       Button {
+        id: quitButton
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         text: card.phrases ? card.phrases.t("nav.quit") : ""
-        bordered: true
+        bordered: false
         fontSize: Style.font.bodySmall
         onClicked: {
           if (card.owner) card.owner.close()
@@ -108,7 +122,7 @@ Item {
   Loader {
     id: pages
     anchors.top: nav.bottom
-    anchors.topMargin: Style.space(8)
+    anchors.topMargin: Style.space(12)
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom

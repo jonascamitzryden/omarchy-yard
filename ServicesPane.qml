@@ -45,12 +45,13 @@ Item {
 
   Item {
     id: listPane
-    width: Math.round(root.width * 0.48)
+    width: Math.round(root.width * 0.4)
     height: parent.height
 
     Flickable {
       id: listFlick
       anchors.fill: parent
+      anchors.rightMargin: Style.space(8)
       contentWidth: width
       contentHeight: listColumn.implicitHeight
       clip: true
@@ -62,13 +63,8 @@ Item {
       Column {
         id: listColumn
         width: listFlick.width
-        spacing: Style.space(6)
+        spacing: Style.space(4)
 
-        PlainText {
-          text: root.phrases ? root.phrases.t("nav.services") : ""
-          font.pixelSize: Style.font.subtitle
-          font.bold: true
-        }
         PlainText {
           visible: root.host && !root.host.servicesReady
           text: root.phrases ? root.phrases.t("card.reading") : ""
@@ -84,11 +80,15 @@ Item {
             spacing: Style.space(2)
             visible: root.servicesIn(modelData).length > 0
 
+            Item {
+              width: 1
+              height: Style.space(10)
+            }
+
             PlainText {
               text: root.groupLabel(modelData)
-              font.pixelSize: Style.font.bodySmall
-              font.bold: true
-              color: Qt.darker(Commons.Color.popups.text, 1.2)
+              font.pixelSize: Style.font.caption
+              color: Qt.darker(Commons.Color.popups.text, 1.35)
             }
 
             Repeater {
@@ -97,32 +97,34 @@ Item {
                 id: serviceRow
                 required property var modelData
                 width: parent.width
-                height: Style.space(36)
+                height: Style.space(52)
 
                 readonly property bool chosen: root.host && root.host.selectedService === modelData.id
 
                 Rectangle {
                   anchors.fill: parent
                   radius: Style.cornerRadius
-                  color: serviceRow.chosen ? Commons.Color.menu.selectedBackground : "transparent"
+                  color: serviceRow.chosen
+                        ? Commons.Color.menu.selectedBackground
+                        : (serviceHit.containsMouse ? Qt.alpha(Commons.Color.popups.text, 0.06) : "transparent")
                 }
 
                 Rectangle {
-                  x: Style.space(8)
+                  x: Style.space(10)
                   anchors.verticalCenter: parent.verticalCenter
                   width: Style.space(8)
                   height: Style.space(8)
                   radius: width / 2
-                  color: serviceRow.modelData.running ? "#3BA55D" : Commons.Color.muted
+                  color: serviceRow.modelData.running ? Commons.Color.accent : Commons.Color.muted
                 }
 
                 PlainText {
-                  x: Style.space(24)
+                  x: Style.space(28)
                   anchors.verticalCenter: parent.verticalCenter
-                  width: parent.width - Style.space(110)
+                  width: parent.width - Style.space(120)
                   text: root.serviceLabel(serviceRow.modelData.id)
                   elide: Text.ElideRight
-                  font.pixelSize: Style.font.bodySmall
+                  font.pixelSize: Style.font.body
                   font.bold: serviceRow.chosen
                   color: serviceRow.chosen ? Commons.Color.menu.selectedText : Commons.Color.popups.text
                 }
@@ -149,15 +151,17 @@ Item {
                   anchors.rightMargin: Style.space(4)
                   anchors.verticalCenter: parent.verticalCenter
                   text: root.phrases ? root.phrases.t("svc.stop") : ""
-                  bordered: true
+                  bordered: false
                   fontSize: Style.font.caption
                   enabled: root.host && !root.host.busy
                   onClicked: root.host.startService("stop", serviceRow.modelData.id)
                 }
 
                 MouseArea {
+                  id: serviceHit
                   anchors.fill: parent
                   z: -1
+                  hoverEnabled: true
                   onClicked: if (root.host) root.host.selectedService = serviceRow.modelData.id
                 }
               }
@@ -168,9 +172,17 @@ Item {
     }
   }
 
-  Item {
+  Rectangle {
+    id: split
     anchors.left: listPane.right
-    anchors.leftMargin: Style.space(12)
+    width: 1
+    height: parent.height
+    color: Qt.alpha(Commons.Color.popups.text, 0.12)
+  }
+
+  Item {
+    anchors.left: split.right
+    anchors.leftMargin: Style.space(16)
     anchors.right: parent.right
     height: parent.height
 
@@ -188,7 +200,7 @@ Item {
       Column {
         id: detailColumn
         width: detailFlick.width
-        spacing: Style.space(8)
+        spacing: Style.space(10)
 
         PlainText {
           visible: root.current !== null
@@ -205,7 +217,7 @@ Item {
             if (root.current.installed) return root.phrases.t("svc.stopped")
             return root.phrases.t("svc.notInstalled")
           }
-          color: root.current && root.current.running ? "#3BA55D" : Qt.darker(Commons.Color.popups.text, 1.25)
+          color: root.current && root.current.running ? Commons.Color.accent : Qt.darker(Commons.Color.popups.text, 1.25)
           font.pixelSize: Style.font.bodySmall
         }
 
@@ -240,7 +252,8 @@ Item {
             text: root.current && root.current.running
                   ? (root.phrases ? root.phrases.t("svc.stop") : "")
                   : (root.phrases ? root.phrases.t("svc.start") : "")
-            bordered: true
+            bordered: false
+            selected: true
             enabled: root.host && !root.host.busy
             onClicked: {
               if (!root.current) return
@@ -250,7 +263,7 @@ Item {
           Button {
             visible: root.current && root.current.id === "mailpit" && root.current.running
             text: root.phrases ? root.phrases.t("svc.open") : ""
-            bordered: true
+            bordered: false
             enabled: root.host && !root.host.busy
             onClicked: root.host.startService("open", "mailpit")
           }
